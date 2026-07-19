@@ -1,0 +1,12 @@
+[
+  { "question": "What are common triggers for asthma?", "expectedSource": "asthma.md" },
+  { "question": "Which medicines give quick relief during an asthma attack?", "expectedSource": "asthma.md" },
+  { "question": "What blood pressure reading counts as stage 1 hypertension?", "expectedSource": "hypertension.md" },
+  { "question": "Why is high blood pressure called a silent condition?", "expectedSource": "hypertension.md" },
+  { "question": "How is type 2 diabetes diagnosed?", "expectedSource": "type-2-diabetes.md" },
+  { "question": "What does the A1C test measure?", "expectedSource": "type-2-diabetes.md" },
+  { "question": "How does the flu spread from person to person?", "expectedSource": "influenza.md" },
+  { "question": "Who is at higher risk of serious flu complications?", "expectedSource": "influenza.md" },
+  { "question": "What is a migraine aura?", "expectedSource": "migraine.md" },
+  { "question": "What are common migraine triggers?", "expectedSource": "migraine.md" }
+]
