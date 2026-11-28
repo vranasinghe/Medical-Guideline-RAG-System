@@ -1,5 +1,5 @@
 /**
- * Text → vector embeddings via Google's text-embedding-004 (free tier).
+ * Text → vector embeddings via Google's Gemini embedding API (gemini-embedding-001, free tier).
  *
  * We call the REST endpoint directly (no SDK) to keep the serverless bundle
  * small and avoid pulling a heavy model into the Edge/Node runtime.
@@ -38,9 +38,7 @@ async function embed(text: string, taskType: TaskType): Promise<number[]> {
   const data = (await res.json()) as EmbedContentResponse;
 
   if (!res.ok || !data.embedding) {
-    throw new Error(
-      `Embedding failed (${res.status}): ${data.error?.message ?? 'unknown error'}`,
-    );
+    throw new Error(`Embedding failed (${res.status}): ${data.error?.message ?? 'unknown error'}`);
   }
   return data.embedding.values;
 }

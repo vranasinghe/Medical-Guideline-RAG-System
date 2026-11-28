@@ -6,12 +6,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  // Pin the workspace root to this project (a stray lockfile exists in $HOME).
+  // Pin the workspace root to this project so Next doesn't pick up a parent lockfile.
   outputFileTracingRoot: __dirname,
-  // _legacy holds the old Express prototype; never let Next try to compile it.
-  outputFileTracingExcludes: {
-    '*': ['./_legacy/**/*'],
-  },
 };
 
 export default nextConfig;

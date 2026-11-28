@@ -94,8 +94,7 @@ export function useChat() {
 
             if (event.type === 'sources') patchLast({ sources: event.sources });
             else if (event.type === 'token') appendToLast(event.value);
-            else if (event.type === 'error')
-              patchLast({ content: event.message, error: true });
+            else if (event.type === 'error') patchLast({ content: event.message, error: true });
           }
         }
       } catch (err) {

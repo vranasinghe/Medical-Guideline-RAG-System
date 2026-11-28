@@ -20,11 +20,7 @@ export const metadata: Metadata = {
     'A citation-first, RAG-powered assistant that answers medical questions strictly from a curated document set.',
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${mono.variable}`}>
       <body className="min-h-screen bg-bg text-slate-200 antialiased">{children}</body>

@@ -26,10 +26,8 @@ export async function POST(req: NextRequest) {
   }
 
   const encoder = new TextEncoder();
-  const send = (
-    controller: ReadableStreamDefaultController,
-    event: StreamEvent,
-  ) => controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
+  const send = (controller: ReadableStreamDefaultController, event: StreamEvent) =>
+    controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
 
   const stream = new ReadableStream({
     async start(controller) {

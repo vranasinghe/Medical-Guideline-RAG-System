@@ -7,7 +7,7 @@
 create extension if not exists vector;
 
 -- 2. Chunk store. One row per embedded text chunk.
---    embedding dimension (768) matches Google text-embedding-004.
+--    embedding dimension (768) matches EMBEDDING_DIM (gemini-embedding-001 at 768).
 create table if not exists documents (
   id          bigint generated always as identity primary key,
   source      text not null,          -- source doc filename / title

@@ -1,4 +1,4 @@
 {
   "extends": "next/core-web-vitals",
-  "ignorePatterns": ["_legacy/**", "node_modules/**"]
+  "ignorePatterns": ["node_modules/**"]
 }

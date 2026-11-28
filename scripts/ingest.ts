@@ -97,9 +97,7 @@ async function main() {
     await ingestFile(supabase, file);
   }
 
-  const { count } = await supabase
-    .from('documents')
-    .select('*', { count: 'exact', head: true });
+  const { count } = await supabase.from('documents').select('*', { count: 'exact', head: true });
   console.log(`\n✅ Ingest complete. ${count ?? '?'} chunks in the store.`);
 }
 

@@ -8,8 +8,7 @@ function required(name: string): string {
   const value = process.env[name];
   if (!value || value.trim() === '' || value.includes('your_')) {
     throw new Error(
-      `Missing environment variable: ${name}. ` +
-        `Copy .env.example to .env.local and fill it in.`,
+      `Missing environment variable: ${name}. ` + `Copy .env.example to .env.local and fill it in.`,
     );
   }
   return value;
@@ -27,7 +26,7 @@ export const env = {
   },
   google: {
     apiKey: () => required('GOOGLE_API_KEY'),
-    embeddingModel: () => optional('EMBEDDING_MODEL', 'text-embedding-004'),
+    embeddingModel: () => optional('EMBEDDING_MODEL', 'gemini-embedding-001'),
     embeddingDim: () => Number(optional('EMBEDDING_DIM', '768')),
   },
   supabase: {

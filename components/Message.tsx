@@ -36,7 +36,7 @@ export function Message({ message, onCite }: Props) {
             type="button"
             onClick={() => citation && onCite(citation)}
             className="mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-accent-soft px-1.5 align-middle text-[0.7rem] font-semibold text-accent transition-colors hover:bg-accent-muted hover:text-white"
-            title={citation ? citation.title ?? citation.source : `Source ${n}`}
+            title={citation ? (citation.title ?? citation.source) : `Source ${n}`}
           >
             {n}
           </button>
@@ -60,8 +60,18 @@ export function Message({ message, onCite }: Props) {
       <div className={`flex max-w-[min(46rem,100%)] gap-3 ${isUser ? 'flex-row-reverse' : ''}`}>
         {!isUser && (
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8" strokeLinecap="round" />
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path
+                d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"
+                strokeLinecap="round"
+              />
             </svg>
           </div>
         )}

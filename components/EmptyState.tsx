@@ -18,7 +18,16 @@ export function EmptyState({ onPick }: { onPick: (q: string) => void }) {
         transition={{ duration: 0.4, ease: 'easeOut' }}
         className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent"
       >
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg
+          width="28"
+          height="28"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
           <path d="M12 3v4M9 5h6M6 21V9a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v12" />
           <path d="M9 13h6M12 10v6" />
         </svg>

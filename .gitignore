@@ -36,5 +36,3 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 
-# legacy prototype (kept locally as reference, not shipped)
-/_legacy/node_modules_old

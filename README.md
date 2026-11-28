@@ -1,5 +1,11 @@
 # MedAssist — RAG-Powered Medical Knowledge Assistant
 
+[![CI](https://github.com/vranasinghe/Medical-Guideline-RAG-System/actions/workflows/ci.yml/badge.svg)](https://github.com/vranasinghe/Medical-Guideline-RAG-System/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Node](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)
+
 A citation-first chat assistant that answers medical questions **strictly from a curated document set** using Retrieval-Augmented Generation. Built to demonstrate a production-shaped RAG pipeline — embeddings, vector search, grounded prompting, streaming — behind a polished, animated interface rather than a bare chatbot.
 
 > ⚕️ **Informational only.** MedAssist presents general, sourced health information and is **not** a substitute for professional medical advice, diagnosis, or treatment.
@@ -39,13 +45,13 @@ Most "AI chatbot" demos just proxy a model. This one shows the parts that actual
 
 ### Stack
 
-| Layer | Choice | Why |
-|-------|--------|-----|
-| Framework | **Next.js 15** (App Router, TS) | UI + API in one deployable, streaming routes |
-| UI | **Tailwind CSS + Framer Motion** | Polished, animated, responsive |
-| Embeddings | **Google `text-embedding-004`** | Free tier, 768-dim, task-aware (query vs document) |
-| Vector store | **Supabase Postgres + pgvector** | Managed, free tier, cosine ANN search |
-| LLM | **Groq — Llama 3.3 70B** | Fast, free streaming inference |
+| Layer        | Choice                            | Why                                                       |
+| ------------ | --------------------------------- | --------------------------------------------------------- |
+| Framework    | **Next.js 15** (App Router, TS)   | UI + API in one deployable, streaming routes              |
+| UI           | **Tailwind CSS + Framer Motion**  | Polished, animated, responsive                            |
+| Embeddings   | **Google `gemini-embedding-001`** | Free tier, 768-dim output, task-aware (query vs document) |
+| Vector store | **Supabase Postgres + pgvector**  | Managed, free tier, cosine ANN search                     |
+| LLM          | **Groq — Llama 3.3 70B**          | Fast, free streaming inference                            |
 
 ## Retrieval pipeline
 
@@ -58,32 +64,39 @@ Most "AI chatbot" demos just proxy a model. This one shows the parts that actual
 ## Getting started
 
 ### Prerequisites
-- Node.js 18+
+
+- Node.js 20+ (see `.nvmrc`)
 - A free [Groq API key](https://console.groq.com)
 - A free [Google AI Studio API key](https://aistudio.google.com/app/apikey) (for embeddings)
 - A free [Supabase](https://supabase.com) project
 
 ### 1. Install
+
 ```bash
 npm install
 ```
 
 ### 2. Configure environment
+
 ```bash
 cp .env.example .env.local
 # then fill in GROQ_API_KEY, GOOGLE_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 ```
 
 ### 3. Create the database schema
+
 In the Supabase dashboard → **SQL Editor**, run the contents of [`supabase/schema.sql`](supabase/schema.sql). This enables `pgvector`, creates the `documents` table, and defines the `match_documents` search function.
 
 ### 4. Ingest the documents
+
 ```bash
 npm run ingest
 ```
+
 Parses every file in `docs/`, chunks + embeds it, and upserts to pgvector. Re-running is idempotent.
 
 ### 5. Run
+
 ```bash
 npm run dev
 # http://localhost:3000
@@ -94,6 +107,7 @@ npm run dev
 ```bash
 npm run eval
 ```
+
 Runs the labelled questions in `eval/questions.json` and reports **Recall@k**, **MRR**, and average top-1 similarity. Add your own Q→source pairs to grow the test set.
 
 ## Adding your own documents
@@ -107,6 +121,7 @@ url: https://source.example/page
 ---
 
 # Condition Name
+
 ...content...
 ```
 
@@ -116,15 +131,16 @@ npm run ingest
 
 ## Scripts
 
-| Command | Description |
-|---------|-------------|
-| `npm run dev` | Start the dev server |
-| `npm run build` / `start` | Production build / serve |
-| `npm run ingest` | Chunk + embed `docs/` into pgvector |
-| `npm run eval` | Retrieval quality report |
-| `npm run test` | Unit tests (Vitest) |
-| `npm run typecheck` | TypeScript check |
-| `npm run lint` | ESLint |
+| Command                           | Description                         |
+| --------------------------------- | ----------------------------------- |
+| `npm run dev`                     | Start the dev server                |
+| `npm run build` / `start`         | Production build / serve            |
+| `npm run ingest`                  | Chunk + embed `docs/` into pgvector |
+| `npm run eval`                    | Retrieval quality report            |
+| `npm run test`                    | Unit tests (Vitest)                 |
+| `npm run typecheck`               | TypeScript check                    |
+| `npm run lint`                    | ESLint                              |
+| `npm run format` / `format:check` | Prettier write / check              |
 
 ## Deployment (Vercel)
 
@@ -142,7 +158,7 @@ app/
 components/            # ChatApp, Message, SourceDrawer, Composer, EmptyState…
 lib/
   chunk.ts            # structure-aware chunking (+ tests)
-  embeddings.ts       # Google text-embedding-004
+  embeddings.ts       # Google gemini-embedding-001
   retrieval.ts        # pgvector similarity search
   prompt.ts           # grounded, citation-first prompt
   groq.ts  supabase.ts  env.ts  useChat.ts  types.ts
@@ -151,8 +167,13 @@ scripts/
 supabase/schema.sql   # pgvector table + match_documents()
 docs/                 # the medical knowledge base (Markdown)
 eval/questions.json   # labelled retrieval test set
-_legacy/              # the original Express prototype (reference only)
+.github/              # CI workflow, Dependabot, issue & PR templates
 ```
 
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and commit conventions, and see [CHANGELOG.md](CHANGELOG.md) for release history. Report security issues privately as described in [SECURITY.md](SECURITY.md).
+
 ## Sources & licensing
-The bundled documents are original summaries of public-domain health information from **MedlinePlus (U.S. National Library of Medicine)**, provided for demonstration only. Code is MIT licensed.
+
+The bundled documents are original summaries of public-domain health information from **MedlinePlus (U.S. National Library of Medicine)**, provided for demonstration only. Code is released under the [MIT License](LICENSE).

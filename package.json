@@ -3,7 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "description": "MedAssist — a citation-first, RAG-powered medical knowledge assistant. Next.js + pgvector + Groq.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vranasinghe/Medical-Guideline-RAG-System.git"
+  },
+  "bugs": {
+    "url": "https://github.com/vranasinghe/Medical-Guideline-RAG-System/issues"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,7 +23,9 @@
     "typecheck": "tsc --noEmit",
     "ingest": "tsx scripts/ingest.ts",
     "eval": "tsx scripts/eval.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
@@ -33,6 +46,7 @@
     "eslint": "^8.57.0",
     "eslint-config-next": "^15.0.0",
     "postcss": "^8.4.47",
+    "prettier": "^3.10.1",
     "tailwindcss": "^3.4.12",
     "tsx": "^4.19.1",
     "typescript": "^5.6.2",
