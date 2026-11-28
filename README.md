@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src=".github/assets/logo.svg" alt="MedAssist logo" width="88" height="88"/>
+
 # MedAssist
 
 **A citation-first medical knowledge assistant built on hybrid Retrieval-Augmented Generation.**
@@ -20,7 +22,9 @@ and links every claim to the exact passage it came from.
 
 <br/>
 
-<img src=".github/assets/screenshot.png" alt="MedAssist chat interface" width="900"/>
+<img src=".github/assets/screenshot-answer.png" alt="MedAssist answering a question about asthma triggers with inline citations and a source list" width="900"/>
+
+<sub>Every claim carries a numbered citation; click it to open the exact source passage.</sub>
 
 </div>
 
