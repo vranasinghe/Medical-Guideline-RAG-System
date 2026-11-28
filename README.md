@@ -35,12 +35,14 @@ knowledge base. Every claim links back to the exact passage it came from.
 - [Tech stack](#tech-stack)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
+- [Security and reliability](#security-and-reliability)
 - [How retrieval works](#how-retrieval-works)
 - [API reference](#api-reference)
 - [Knowledge base](#knowledge-base)
 - [Evaluating retrieval](#evaluating-retrieval)
 - [Testing and quality](#testing-and-quality)
 - [Deployment](#deployment)
+- [Troubleshooting](#troubleshooting)
 - [Project structure](#project-structure)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
@@ -58,49 +60,54 @@ healthcare that isn't good enough. MedAssist is built around three rules:
 3. **Know when to say "I don't know".** If no passage is relevant enough, the model says the sources
    don't cover the question instead of guessing.
 
+To find the right passages, MedAssist combines **meaning-based search** (embeddings) with **exact
+keyword search** (Postgres full-text), so both paraphrased questions and precise clinical terms are
+matched.
+
 ## Features
 
 |     | Feature                      | Details                                                                                                                                                             |
 | --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 🔀  | **Hybrid search**            | Keyword (Postgres full-text) and semantic (pgvector) search run in parallel and are merged with Reciprocal Rank Fusion, so exact terms like "A1C" are never missed. |
 | 🔍  | **Grounded answers**         | Strict system prompt plus a similarity threshold: weak matches are dropped, and with no context the model declines.                                                 |
-| 📎  | **Verifiable citations**     | Inline `[n]` markers open a source drawer showing the retrieved passage, document title, link and similarity score.                                                 |
+| 📎  | **Verifiable citations**     | Inline `[n]` markers open a source drawer showing the passage, title, link, similarity score and how it was found.                                                  |
 | ⚡  | **Streaming responses**      | Sources arrive first, then answer tokens stream in over NDJSON for a fast first paint.                                                                              |
 | 🧩  | **Structure-aware chunking** | Splits on headings and paragraphs with overlap so clinical facts aren't cut in half.                                                                                |
 | 📊  | **Measured retrieval**       | Built-in eval harness reports Recall@k, MRR and average top-1 similarity.                                                                                           |
 | 🛡️  | **Safety by design**         | No diagnoses, dosages or personal treatment plans; a disclaimer is always shown in the UI.                                                                          |
+| 🔒  | **Production hardening**     | Request validation, per-IP rate limiting, row-level security, security headers, a health endpoint and cancelled generation on disconnect.                           |
 | 🎨  | **Polished interface**       | Responsive Tailwind UI with Framer Motion animations, plus empty, loading and error states.                                                                         |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Client["Browser"]
-        UI["Chat UI<br/>React + Framer Motion"]
-    end
+    UI["Browser<br/>Chat UI"]
 
     subgraph Server["Next.js 15 · App Router"]
-        API["POST /api/chat"]
+        API["POST /api/chat<br/>validate · rate-limit"]
+        R["Hybrid retriever<br/>lib/retrieval.ts"]
+        F["RRF fusion<br/>lib/fusion.ts"]
         P["Grounded prompt<br/>lib/prompt.ts"]
     end
 
     subgraph Services["External services"]
         EMB["Google Gemini<br/>gemini-embedding-001"]
-        DB[("Supabase Postgres<br/>pgvector")]
+        DB[("Supabase Postgres<br/>pgvector + full-text")]
         LLM["Groq<br/>Llama 3.3 70B"]
     end
 
     UI -- "question" --> API
-    API -- "1 · embed query" --> EMB
-    API -- "2a · match_documents() (vector)" --> DB
-    API -- "2b · keyword_search() (full-text)" --> DB
-    DB -- "candidates" --> API
-    API -- "2c · RRF fusion<br/>lib/fusion.ts" --> API
-    API -- "3 · build prompt" --> P
-    P -- "4 · stream completion" --> LLM
+    API --> R
+    R -- "1 · embed query" --> EMB
+    R -- "2 · vector + keyword search" --> DB
+    DB -- "two ranked lists" --> F
+    F -- "top-k chunks" --> P
+    P -- "3 · stream completion" --> LLM
+    LLM -- "tokens" --> API
     API -. "NDJSON: sources → tokens → done" .-> UI
 
-    subgraph Offline["Offline ingestion · npm run ingest"]
+    subgraph Offline["Offline · npm run ingest"]
         D["docs/*.md"] --> C["chunk"] --> E["embed"] --> DB
     end
 ```
@@ -118,14 +125,14 @@ flowchart LR
 
 ## Tech stack
 
-| Layer        | Technology                                                                                                 | Why                                                                           |
-| ------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Framework    | [Next.js 15](https://nextjs.org) (App Router, TypeScript strict)                                           | UI and streaming API in a single deployable                                   |
-| UI           | [Tailwind CSS](https://tailwindcss.com), [Framer Motion](https://www.framer.com/motion/), `react-markdown` | Responsive, animated, renders Markdown answers                                |
-| Embeddings   | [Google Gemini](https://ai.google.dev) `gemini-embedding-001` (768-dim)                                    | Free tier; separate query and document task types                             |
-| Vector store | [Supabase](https://supabase.com) Postgres + [pgvector](https://github.com/pgvector/pgvector)               | Managed Postgres: HNSW vector search, full-text search and row-level security |
-| LLM          | [Groq](https://groq.com) · Llama 3.3 70B Versatile                                                         | Very fast streaming inference                                                 |
-| Tooling      | Vitest, ESLint, Prettier, GitHub Actions                                                                   | Tests, linting, formatting and CI                                             |
+| Layer      | Technology                                                                                                 | Why                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Framework  | [Next.js 15](https://nextjs.org) (App Router, TypeScript strict)                                           | UI and streaming API in a single deployable                                   |
+| UI         | [Tailwind CSS](https://tailwindcss.com), [Framer Motion](https://www.framer.com/motion/), `react-markdown` | Responsive, animated, renders Markdown answers                                |
+| Embeddings | [Google Gemini](https://ai.google.dev) `gemini-embedding-001` (768-dim)                                    | Free tier; separate query and document task types                             |
+| Database   | [Supabase](https://supabase.com) Postgres + [pgvector](https://github.com/pgvector/pgvector)               | Managed Postgres: HNSW vector search, full-text search and row-level security |
+| LLM        | [Groq](https://groq.com) · Llama 3.3 70B Versatile                                                         | Very fast streaming inference                                                 |
+| Tooling    | Vitest, ESLint, Prettier, GitHub Actions                                                                   | Tests, linting, formatting and CI                                             |
 
 ## Quick start
 
@@ -179,6 +186,28 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000) and ask something like
 _"What are common triggers for asthma?"_
 
+### 6. Check the setup (optional)
+
+```bash
+curl http://localhost:3000/api/health
+```
+
+`"status": "ok"` means every key is set and the database is reachable; the response also shows how
+many chunks are stored. See [Troubleshooting](#troubleshooting) if it reports `degraded`.
+
+### Upgrading an existing database
+
+If you set up the database before hybrid search was added, run this once in the Supabase SQL
+Editor, then re-run [`supabase/schema.sql`](supabase/schema.sql):
+
+```sql
+drop index if exists documents_embedding_idx;
+```
+
+This replaces the old IVFFlat index with HNSW, adds the full-text column and `keyword_search`, and
+enables row-level security. Your stored chunks are kept. Until you upgrade, the app keeps working
+with vector-only search.
+
 ## Configuration
 
 All settings are read from `.env.local` through a validated helper in [`lib/env.ts`](lib/env.ts).
@@ -203,6 +232,21 @@ A missing required value fails loudly with a clear message.
 > [!WARNING]
 > The Supabase service-role key bypasses row-level security. Never expose it to the browser or
 > commit it. See [SECURITY.md](SECURITY.md).
+
+## Security and reliability
+
+| Protection                 | How                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| **Prompt-injection guard** | The API accepts only `user` and `assistant` roles, so a client can't send its own system prompt. |
+| **Input limits**           | At most 20 messages, 8,000 characters per message and 2,000 for the question.                    |
+| **Rate limiting**          | `RATE_LIMIT_PER_MINUTE` requests per IP (default 20); excess requests get `429` + `Retry-After`. |
+| **Database access**        | Row-level security on `documents`; only the server-side service-role key can read or write it.   |
+| **Error masking**          | Internal errors are logged on the server; users see a generic message.                           |
+| **Cost control**           | Generation is cancelled when the user presses Stop or closes the tab.                            |
+| **HTTP headers**           | `nosniff`, frame denial, strict referrer and permissions policies, HSTS, no `X-Powered-By`.      |
+
+The rate limiter is in-memory, so on serverless platforms each instance counts separately. Use a
+shared store such as Redis if you need a strict global limit.
 
 ## How retrieval works
 
@@ -339,7 +383,21 @@ MedAssist deploys to [Vercel](https://vercel.com) without extra configuration.
 3. Deploy.
 4. Run `npm run ingest` locally against the same Supabase project so the vector store is populated.
 
-The chat route uses the Node.js runtime, so any platform that runs Next.js on Node works.
+The chat route uses the Node.js runtime, so any platform that runs Next.js on Node works. Point
+your uptime monitor at `/api/health`; it returns `503` when configuration or the database is broken.
+
+## Troubleshooting
+
+| Symptom                                           | Fix                                                                                                          |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `Missing environment variable: …`                 | Copy `.env.example` to `.env.local` and fill in the four required keys.                                      |
+| `/api/health` shows `"database": { "ok": false }` | Check `NEXT_PUBLIC_SUPABASE_URL` and the service-role key, and that `supabase/schema.sql` has been run.      |
+| Health check shows `"chunks": 0`                  | Run `npm run ingest`.                                                                                        |
+| Log says `keyword_search() not found`             | The database predates hybrid search. See [Upgrading an existing database](#upgrading-an-existing-database).  |
+| Assistant often says it has no information        | Lower `RETRIEVAL_MIN_SIMILARITY` slightly, or add documents that cover the topic. Check with `npm run eval`. |
+| Irrelevant passages appear as keyword matches     | Raise `HYBRID_KEYWORD_MIN_SIMILARITY` or lower `HYBRID_KEYWORD_WEIGHT`.                                      |
+| `Too many requests`                               | You hit the rate limit. Wait a minute, or raise `RATE_LIMIT_PER_MINUTE`.                                     |
+| Titles missing on Windows-ingested docs           | Re-run `npm run ingest` (older versions mis-read Windows line endings).                                      |
 
 ## Project structure
 
