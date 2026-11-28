@@ -8,6 +8,12 @@ interface Props {
   onClose: () => void;
 }
 
+const MATCH_LABELS: Record<NonNullable<Citation['matchType']>, { label: string; hint: string }> = {
+  hybrid: { label: 'Meaning + keywords', hint: 'Found by both semantic and keyword search.' },
+  semantic: { label: 'Meaning match', hint: 'Found by semantic (vector) search.' },
+  keyword: { label: 'Keyword match', hint: 'Found by exact-term (full-text) search.' },
+};
+
 export function SourceDrawer({ citation, onClose }: Props) {
   return (
     <AnimatePresence>
@@ -65,6 +71,14 @@ export function SourceDrawer({ citation, onClose }: Props) {
                   <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[0.7rem] font-medium text-accent">
                     {(citation.similarity * 100).toFixed(1)}% match
                   </span>
+                  {citation.matchType && (
+                    <span
+                      title={MATCH_LABELS[citation.matchType].hint}
+                      className="rounded-full border border-line px-2 py-0.5 text-[0.7rem] font-medium text-slate-300"
+                    >
+                      {MATCH_LABELS[citation.matchType].label}
+                    </span>
+                  )}
                   {citation.url && (
                     <a
                       href={citation.url}
@@ -84,7 +98,8 @@ export function SourceDrawer({ citation, onClose }: Props) {
 
               <p className="mt-4 text-[0.7rem] leading-relaxed text-slate-500">
                 This is the exact text the assistant used to ground its answer. Similarity is the
-                cosine score between your question and this passage.
+                cosine score between your question and this passage. Passages are ranked by
+                combining meaning-based and keyword search.
               </p>
             </div>
           </motion.aside>

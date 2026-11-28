@@ -60,15 +60,16 @@ healthcare that isn't good enough. MedAssist is built around three rules:
 
 ## Features
 
-|     | Feature                      | Details                                                                                                             |
-| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| 🔍  | **Grounded answers**         | Strict system prompt plus a similarity threshold: weak matches are dropped, and with no context the model declines. |
-| 📎  | **Verifiable citations**     | Inline `[n]` markers open a source drawer showing the retrieved passage, document title, link and similarity score. |
-| ⚡  | **Streaming responses**      | Sources arrive first, then answer tokens stream in over NDJSON for a fast first paint.                              |
-| 🧩  | **Structure-aware chunking** | Splits on headings and paragraphs with overlap so clinical facts aren't cut in half.                                |
-| 📊  | **Measured retrieval**       | Built-in eval harness reports Recall@k, MRR and average top-1 similarity.                                           |
-| 🛡️  | **Safety by design**         | No diagnoses, dosages or personal treatment plans; a disclaimer is always shown in the UI.                          |
-| 🎨  | **Polished interface**       | Responsive Tailwind UI with Framer Motion animations, plus empty, loading and error states.                         |
+|     | Feature                      | Details                                                                                                                                                             |
+| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🔀  | **Hybrid search**            | Keyword (Postgres full-text) and semantic (pgvector) search run in parallel and are merged with Reciprocal Rank Fusion, so exact terms like "A1C" are never missed. |
+| 🔍  | **Grounded answers**         | Strict system prompt plus a similarity threshold: weak matches are dropped, and with no context the model declines.                                                 |
+| 📎  | **Verifiable citations**     | Inline `[n]` markers open a source drawer showing the retrieved passage, document title, link and similarity score.                                                 |
+| ⚡  | **Streaming responses**      | Sources arrive first, then answer tokens stream in over NDJSON for a fast first paint.                                                                              |
+| 🧩  | **Structure-aware chunking** | Splits on headings and paragraphs with overlap so clinical facts aren't cut in half.                                                                                |
+| 📊  | **Measured retrieval**       | Built-in eval harness reports Recall@k, MRR and average top-1 similarity.                                                                                           |
+| 🛡️  | **Safety by design**         | No diagnoses, dosages or personal treatment plans; a disclaimer is always shown in the UI.                                                                          |
+| 🎨  | **Polished interface**       | Responsive Tailwind UI with Framer Motion animations, plus empty, loading and error states.                                                                         |
 
 ## Architecture
 
@@ -91,8 +92,10 @@ flowchart LR
 
     UI -- "question" --> API
     API -- "1 · embed query" --> EMB
-    API -- "2 · match_documents()" --> DB
-    DB -- "top-k chunks" --> API
+    API -- "2a · match_documents() (vector)" --> DB
+    API -- "2b · keyword_search() (full-text)" --> DB
+    DB -- "candidates" --> API
+    API -- "2c · RRF fusion<br/>lib/fusion.ts" --> API
     API -- "3 · build prompt" --> P
     P -- "4 · stream completion" --> LLM
     API -. "NDJSON: sources → tokens → done" .-> UI
@@ -106,21 +109,23 @@ flowchart LR
 
 1. The browser posts the conversation to `/api/chat`.
 2. The latest question is embedded with Google's `RETRIEVAL_QUERY` task type.
-3. The `match_documents` SQL function returns the top-k chunks above the cosine-similarity threshold.
+3. **Hybrid retrieval:** `match_documents` (vector, above the similarity threshold) and `keyword_search`
+   (full-text) run in parallel. Their rankings are merged with Reciprocal Rank Fusion and the top-k
+   chunks are kept.
 4. The retrieved chunks are sent to the client straight away as a `sources` event.
 5. A numbered context block, the last few turns of history and the question go to Groq.
 6. Answer tokens stream back as `token` events, followed by `done`.
 
 ## Tech stack
 
-| Layer        | Technology                                                                                                 | Why                                                             |
-| ------------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Framework    | [Next.js 15](https://nextjs.org) (App Router, TypeScript strict)                                           | UI and streaming API in a single deployable                     |
-| UI           | [Tailwind CSS](https://tailwindcss.com), [Framer Motion](https://www.framer.com/motion/), `react-markdown` | Responsive, animated, renders Markdown answers                  |
-| Embeddings   | [Google Gemini](https://ai.google.dev) `gemini-embedding-001` (768-dim)                                    | Free tier; separate query and document task types               |
-| Vector store | [Supabase](https://supabase.com) Postgres + [pgvector](https://github.com/pgvector/pgvector)               | Managed Postgres with HNSW cosine search and row-level security |
-| LLM          | [Groq](https://groq.com) · Llama 3.3 70B Versatile                                                         | Very fast streaming inference                                   |
-| Tooling      | Vitest, ESLint, Prettier, GitHub Actions                                                                   | Tests, linting, formatting and CI                               |
+| Layer        | Technology                                                                                                 | Why                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Framework    | [Next.js 15](https://nextjs.org) (App Router, TypeScript strict)                                           | UI and streaming API in a single deployable                                   |
+| UI           | [Tailwind CSS](https://tailwindcss.com), [Framer Motion](https://www.framer.com/motion/), `react-markdown` | Responsive, animated, renders Markdown answers                                |
+| Embeddings   | [Google Gemini](https://ai.google.dev) `gemini-embedding-001` (768-dim)                                    | Free tier; separate query and document task types                             |
+| Vector store | [Supabase](https://supabase.com) Postgres + [pgvector](https://github.com/pgvector/pgvector)               | Managed Postgres: HNSW vector search, full-text search and row-level security |
+| LLM          | [Groq](https://groq.com) · Llama 3.3 70B Versatile                                                         | Very fast streaming inference                                                 |
+| Tooling      | Vitest, ESLint, Prettier, GitHub Actions                                                                   | Tests, linting, formatting and CI                                             |
 
 ## Quick start
 
@@ -153,8 +158,8 @@ Fill in `GROQ_API_KEY`, `GOOGLE_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and
 ### 3. Create the database schema
 
 In the Supabase dashboard, open **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql).
-It enables `pgvector`, creates the `documents` table with an HNSW index and row-level security, and defines the
-`match_documents` search function.
+It enables `pgvector`, creates the `documents` table with an HNSW vector index, a full-text index and row-level
+security, and defines the `match_documents` and `keyword_search` functions.
 
 ### 4. Ingest the knowledge base
 
@@ -179,18 +184,21 @@ _"What are common triggers for asthma?"_
 All settings are read from `.env.local` through a validated helper in [`lib/env.ts`](lib/env.ts).
 A missing required value fails loudly with a clear message.
 
-| Variable                    | Required | Default                   | Description                                                   |
-| --------------------------- | :------: | ------------------------- | ------------------------------------------------------------- |
-| `GROQ_API_KEY`              |    ✅    | —                         | Groq key used for answer generation                           |
-| `GROQ_MODEL`                |          | `llama-3.3-70b-versatile` | Groq chat model                                               |
-| `GOOGLE_API_KEY`            |    ✅    | —                         | Google AI Studio key used for embeddings                      |
-| `EMBEDDING_MODEL`           |          | `gemini-embedding-001`    | Gemini embedding model                                        |
-| `EMBEDDING_DIM`             |          | `768`                     | Output dimensions; must match `vector(768)` in the schema     |
-| `NEXT_PUBLIC_SUPABASE_URL`  |    ✅    | —                         | Your Supabase project URL                                     |
-| `SUPABASE_SERVICE_ROLE_KEY` |    ✅    | —                         | Service-role key, used **server-side only**                   |
-| `RETRIEVAL_TOP_K`           |          | `5`                       | Maximum chunks retrieved per question                         |
-| `RETRIEVAL_MIN_SIMILARITY`  |          | `0.35`                    | Minimum cosine similarity (0–1) for a chunk to be used        |
-| `RATE_LIMIT_PER_MINUTE`     |          | `20`                      | Chat requests allowed per client IP per minute (`0` disables) |
+| Variable                        | Required | Default                   | Description                                                       |
+| ------------------------------- | :------: | ------------------------- | ----------------------------------------------------------------- |
+| `GROQ_API_KEY`                  |    ✅    | —                         | Groq key used for answer generation                               |
+| `GROQ_MODEL`                    |          | `llama-3.3-70b-versatile` | Groq chat model                                                   |
+| `GOOGLE_API_KEY`                |    ✅    | —                         | Google AI Studio key used for embeddings                          |
+| `EMBEDDING_MODEL`               |          | `gemini-embedding-001`    | Gemini embedding model                                            |
+| `EMBEDDING_DIM`                 |          | `768`                     | Output dimensions; must match `vector(768)` in the schema         |
+| `NEXT_PUBLIC_SUPABASE_URL`      |    ✅    | —                         | Your Supabase project URL                                         |
+| `SUPABASE_SERVICE_ROLE_KEY`     |    ✅    | —                         | Service-role key, used **server-side only**                       |
+| `RETRIEVAL_TOP_K`               |          | `5`                       | Maximum chunks retrieved per question                             |
+| `RETRIEVAL_MIN_SIMILARITY`      |          | `0.35`                    | Minimum cosine similarity (0–1) for a chunk to be used            |
+| `RETRIEVAL_MODE`                |          | `hybrid`                  | `hybrid` (keyword + vector) or `vector` only                      |
+| `HYBRID_KEYWORD_WEIGHT`         |          | `1`                       | Weight of keyword results relative to vector results in fusion    |
+| `HYBRID_KEYWORD_MIN_SIMILARITY` |          | `0.25`                    | Minimum cosine similarity for chunks found only by keyword search |
+| `RATE_LIMIT_PER_MINUTE`         |          | `20`                      | Chat requests allowed per client IP per minute (`0` disables)     |
 
 > [!WARNING]
 > The Supabase service-role key bypasses row-level security. Never expose it to the browser or
@@ -198,13 +206,14 @@ A missing required value fails loudly with a clear message.
 
 ## How retrieval works
 
-| Stage      | File                                                                                 | What happens                                                                                                                                         |
-| ---------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Chunk**  | [`lib/chunk.ts`](lib/chunk.ts)                                                       | Splits on Markdown headings and paragraphs into chunks of about 1,200 characters with 200 characters of overlap; oversized blocks are hard-split.    |
-| **Embed**  | [`lib/embeddings.ts`](lib/embeddings.ts)                                             | Calls the Gemini REST API directly (no SDK) with `RETRIEVAL_DOCUMENT` for chunks and `RETRIEVAL_QUERY` for questions.                                |
-| **Search** | [`lib/retrieval.ts`](lib/retrieval.ts), [`supabase/schema.sql`](supabase/schema.sql) | `match_documents` returns the top-k chunks by cosine similarity, filtered by the threshold.                                                          |
-| **Prompt** | [`lib/prompt.ts`](lib/prompt.ts)                                                     | Builds a numbered context block and a strict system prompt: answer only from context, cite every claim, no diagnoses or dosages.                     |
-| **Stream** | [`app/api/chat/route.ts`](app/api/chat/route.ts)                                     | Validates input, applies the rate limit, keeps the last 6 turns of history, streams NDJSON events, and cancels generation if the client disconnects. |
+| Stage      | File                                                                                 | What happens                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Chunk**  | [`lib/chunk.ts`](lib/chunk.ts)                                                       | Splits on Markdown headings and paragraphs into chunks of about 1,200 characters with 200 characters of overlap; oversized blocks are hard-split.           |
+| **Embed**  | [`lib/embeddings.ts`](lib/embeddings.ts)                                             | Calls the Gemini REST API directly (no SDK) with `RETRIEVAL_DOCUMENT` for chunks and `RETRIEVAL_QUERY` for questions.                                       |
+| **Search** | [`lib/retrieval.ts`](lib/retrieval.ts), [`supabase/schema.sql`](supabase/schema.sql) | Runs vector search (`match_documents`) and full-text search (`keyword_search`) in parallel. Falls back to vector-only if the database hasn't been upgraded. |
+| **Fuse**   | [`lib/fusion.ts`](lib/fusion.ts)                                                     | Reciprocal Rank Fusion (k = 60) merges both rankings; chunks found by both rise to the top. Each citation is labelled semantic, keyword or both.            |
+| **Prompt** | [`lib/prompt.ts`](lib/prompt.ts)                                                     | Builds a numbered context block and a strict system prompt: answer only from context, cite every claim, no diagnoses or dosages.                            |
+| **Stream** | [`app/api/chat/route.ts`](app/api/chat/route.ts)                                     | Validates input, applies the rate limit, keeps the last 6 turns of history, streams NDJSON events, and cancels generation if the client disconnects.        |
 
 ## API reference
 
@@ -229,7 +238,9 @@ A missing required value fails loudly with a clear message.
 | `done`    | `{ "type": "done" }`                           | When the answer is complete         |
 | `error`   | `{ "type": "error", "message": "..." }`        | If retrieval or generation fails    |
 
-Each `Citation` includes `n`, `source`, `title`, `url`, `chunkIndex`, `similarity` and `content`.
+Each `Citation` includes `n`, `source`, `title`, `url`, `chunkIndex`, `similarity`, `content` and
+`matchType` (`semantic`, `keyword` or `hybrid`).
+
 **Validation and limits**
 
 - Only `user` and `assistant` roles are accepted, so a client can't inject its own system prompt.
@@ -297,17 +308,24 @@ vector store and reports:
 | **MRR**                  | Mean reciprocal rank of the first correct document (1.0 means always ranked first) |
 | **Avg top-1 similarity** | Average similarity of the best match, a rough confidence signal                    |
 
+Compare retrieval modes side by side:
+
+```bash
+npm run eval -- --mode=compare   # vector vs hybrid, per question and overall
+npm run eval -- --mode=vector    # vector search only
+```
+
 Run it before and after any change to chunking, embeddings or retrieval settings.
 
 ## Testing and quality
 
-| Command                | Purpose                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| `npm test`             | Unit tests with Vitest (chunking, prompts, validation, rate limiting, frontmatter, metrics) |
-| `npm run typecheck`    | TypeScript in strict mode                                                                   |
-| `npm run lint`         | ESLint CLI with `next/core-web-vitals`                                                      |
-| `npm run format:check` | Prettier formatting check (`npm run format` to fix)                                         |
-| `npm run build`        | Production build                                                                            |
+| Command                | Purpose                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `npm test`             | Unit tests with Vitest (chunking, fusion, retrieval merging, prompts, validation, rate limiting, frontmatter, metrics) |
+| `npm run typecheck`    | TypeScript in strict mode                                                                                              |
+| `npm run lint`         | ESLint CLI with `next/core-web-vitals`                                                                                 |
+| `npm run format:check` | Prettier formatting check (`npm run format` to fix)                                                                    |
+| `npm run build`        | Production build                                                                                                       |
 
 GitHub Actions runs lint, typecheck, tests and the build on every push to `main` and on every pull
 request. Dependabot keeps dependencies up to date.
@@ -340,7 +358,8 @@ The chat route uses the Node.js runtime, so any platform that runs Next.js on No
 │   ├── *.test.ts           # Vitest unit tests
 │   ├── chunk.ts            # Structure-aware chunking
 │   ├── embeddings.ts       # Gemini embeddings (REST)
-│   ├── retrieval.ts        # pgvector similarity search
+│   ├── retrieval.ts        # Hybrid retrieval (vector + full-text)
+│   ├── fusion.ts           # Reciprocal Rank Fusion
 │   ├── validation.ts       # Chat request validation
 │   ├── rateLimit.ts        # Per-IP rate limiter
 │   ├── frontmatter.ts      # Document frontmatter parser
@@ -354,7 +373,7 @@ The chat route uses the Node.js runtime, so any platform that runs Next.js on No
 ├── scripts/
 │   ├── ingest.ts           # docs → chunks → embeddings → pgvector
 │   └── eval.ts             # Retrieval quality report
-├── supabase/schema.sql     # Table, HNSW index, RLS, match_documents()
+├── supabase/schema.sql     # Table, HNSW + full-text indexes, RLS, search functions
 ├── docs/                   # Medical knowledge base (Markdown)
 ├── eval/questions.json     # Labelled retrieval test set
 └── .github/                # CI, Dependabot, issue and PR templates
@@ -362,7 +381,8 @@ The chat route uses the Node.js runtime, so any platform that runs Next.js on No
 
 ## Roadmap
 
-- [ ] Hybrid search (keyword + vector) with re-ranking
+- [x] Hybrid search (keyword + vector) with Reciprocal Rank Fusion
+- [ ] Cross-encoder re-ranking of fused results
 - [ ] Larger knowledge base with more conditions and sources
 - [ ] Answer-quality evaluation (faithfulness and citation accuracy)
 - [x] Input validation and per-IP rate limiting for the chat API

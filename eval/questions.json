@@ -8,5 +8,8 @@
   { "question": "How does the flu spread from person to person?", "expectedSource": "influenza.md" },
   { "question": "Who is at higher risk of serious flu complications?", "expectedSource": "influenza.md" },
   { "question": "What is a migraine aura?", "expectedSource": "migraine.md" },
-  { "question": "What are common migraine triggers?", "expectedSource": "migraine.md" }
+  { "question": "What are common migraine triggers?", "expectedSource": "migraine.md" },
+  { "question": "What does spirometry measure?", "expectedSource": "asthma.md" },
+  { "question": "What is metformin used for?", "expectedSource": "type-2-diabetes.md" },
+  { "question": "When do antiviral medicines work best for the flu?", "expectedSource": "influenza.md" }
 ]

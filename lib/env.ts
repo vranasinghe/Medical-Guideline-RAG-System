@@ -19,6 +19,16 @@ function optional(name: string, fallback: string): string {
   return value && value.trim() !== '' ? value : fallback;
 }
 
+export type RetrievalMode = 'hybrid' | 'vector';
+
+function retrievalMode(): RetrievalMode {
+  const value = optional('RETRIEVAL_MODE', 'hybrid').toLowerCase();
+  if (value !== 'hybrid' && value !== 'vector') {
+    throw new Error(`RETRIEVAL_MODE must be "hybrid" or "vector" (got "${value}").`);
+  }
+  return value;
+}
+
 export const env = {
   groq: {
     apiKey: () => required('GROQ_API_KEY'),
@@ -36,6 +46,12 @@ export const env = {
   retrieval: {
     topK: () => Number(optional('RETRIEVAL_TOP_K', '5')),
     minSimilarity: () => Number(optional('RETRIEVAL_MIN_SIMILARITY', '0.35')),
+    /** "hybrid" (keyword + vector, fused with RRF) or "vector" only. */
+    mode: retrievalMode,
+    /** Weight of keyword results relative to semantic results in fusion. */
+    keywordWeight: () => Number(optional('HYBRID_KEYWORD_WEIGHT', '1')),
+    /** Semantic floor for chunks found only by keyword search. */
+    keywordMinSimilarity: () => Number(optional('HYBRID_KEYWORD_MIN_SIMILARITY', '0.25')),
   },
   rateLimit: {
     /** Chat requests allowed per client IP per minute. 0 disables the limit. */

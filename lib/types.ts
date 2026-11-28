@@ -8,6 +8,8 @@ export interface Citation {
   chunkIndex: number;
   similarity: number;
   content: string;
+  /** Which retriever found this passage: vector, full-text, or both. */
+  matchType?: 'semantic' | 'keyword' | 'hybrid';
 }
 
 export interface ChatTurn {

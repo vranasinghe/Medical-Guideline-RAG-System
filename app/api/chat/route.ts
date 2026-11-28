@@ -61,6 +61,7 @@ export async function POST(req: NextRequest) {
           chunkIndex: c.chunk_index,
           similarity: c.similarity,
           content: c.content,
+          matchType: c.match_type,
         }));
         send(controller, { type: 'sources', sources: citations });
 

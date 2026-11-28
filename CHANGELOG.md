@@ -8,6 +8,24 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Hybrid search:** Postgres full-text search (`keyword_search`, GIN-indexed generated column)
+  runs alongside vector search and the results are merged with Reciprocal Rank Fusion
+  (`lib/fusion.ts`). Exact terms such as "A1C" or "spirometry" are matched reliably.
+- `RETRIEVAL_MODE` (`hybrid` | `vector`), `HYBRID_KEYWORD_WEIGHT` and
+  `HYBRID_KEYWORD_MIN_SIMILARITY` settings.
+- Source drawer shows how each passage was found (meaning, keywords, or both).
+- `npm run eval -- --mode=compare` prints vector vs hybrid results side by side.
+- Three keyword-heavy questions in the eval set; unit tests for fusion and result merging.
+
+### Upgrade notes
+
+- Re-run `supabase/schema.sql` to add the full-text column, index and `keyword_search`
+  function. Until then, hybrid mode falls back to vector search and logs a warning.
+
+## [1.2.0] - 2026-11-28
+
+### Added
+
 - Request validation for `/api/chat`: only `user`/`assistant` roles, bounded message count and length.
 - Per-IP rate limiting (`RATE_LIMIT_PER_MINUTE`, default 20) with `429` + `Retry-After`.
 - `GET /api/health` endpoint reporting configuration and vector-store status.

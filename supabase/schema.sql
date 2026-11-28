@@ -72,3 +72,58 @@ as $$
   order by documents.embedding <=> query_embedding
   limit match_count;
 $$;
+
+-- 5. Hybrid search — keyword side.
+--    A generated full-text column (title + content) with a GIN index lets
+--    Postgres match exact medical terms such as "A1C" or "spirometry" that
+--    embeddings can blur. The app fuses these results with match_documents()
+--    using reciprocal rank fusion (lib/fusion.ts).
+alter table documents
+  add column if not exists fts tsvector
+  generated always as (
+    to_tsvector('english', coalesce(title, '') || ' ' || content)
+  ) stored;
+
+create index if not exists documents_fts_idx on documents using gin (fts);
+
+--    Terms are OR-ed (not AND-ed) so a natural-language question matches any
+--    chunk sharing its key words; ts_rank_cd rewards chunks covering more of
+--    them. Cosine similarity is returned too, so keyword-only hits can still
+--    be shown and filtered by semantic relevance.
+create or replace function keyword_search (
+  query_text      text,
+  query_embedding vector(768),
+  match_count     int
+)
+returns table (
+  id           bigint,
+  source       text,
+  title        text,
+  url          text,
+  chunk_index  int,
+  content      text,
+  similarity   float,
+  keyword_rank float
+)
+language sql stable
+as $$
+  with q as (
+    select nullif(
+      replace(plainto_tsquery('english', query_text)::text, ' & ', ' | '),
+      ''
+    )::tsquery as query
+  )
+  select
+    d.id,
+    d.source,
+    d.title,
+    d.url,
+    d.chunk_index,
+    d.content,
+    1 - (d.embedding <=> query_embedding) as similarity,
+    ts_rank_cd(d.fts, q.query)::float as keyword_rank
+  from documents d, q
+  where q.query is not null and d.fts @@ q.query
+  order by keyword_rank desc
+  limit match_count;
+$$;
