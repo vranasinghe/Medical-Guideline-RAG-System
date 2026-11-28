@@ -1,106 +1,276 @@
-# MedAssist — RAG-Powered Medical Knowledge Assistant
+<div align="center">
+
+# MedAssist
+
+### Citation-first medical knowledge assistant powered by Retrieval-Augmented Generation
+
+Ask health questions in plain language and get answers drawn **only** from a curated, sourced
+knowledge base. Every claim links back to the exact passage it came from.
 
 [![CI](https://github.com/vranasinghe/Medical-Guideline-RAG-System/actions/workflows/ci.yml/badge.svg)](https://github.com/vranasinghe/Medical-Guideline-RAG-System/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-pgvector-3FCF8E?logo=supabase&logoColor=white)
 ![Node](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)
 
-A citation-first chat assistant that answers medical questions **strictly from a curated document set** using Retrieval-Augmented Generation. Built to demonstrate a production-shaped RAG pipeline — embeddings, vector search, grounded prompting, streaming — behind a polished, animated interface rather than a bare chatbot.
+[Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) ·
+[Configuration](#configuration) · [API](#api-reference) · [Evaluation](#evaluating-retrieval) ·
+[Contributing](#contributing)
 
-> ⚕️ **Informational only.** MedAssist presents general, sourced health information and is **not** a substitute for professional medical advice, diagnosis, or treatment.
+</div>
+
+> [!IMPORTANT]
+> **For information only.** MedAssist shares general, sourced health information. It is **not** a
+> substitute for professional medical advice, diagnosis or treatment. Always consult a qualified
+> clinician about your own health.
 
 ---
 
-## Why this project
+## Table of contents
 
-Most "AI chatbot" demos just proxy a model. This one shows the parts that actually matter for trustworthy AI products:
+- [Overview](#overview)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Tech stack](#tech-stack)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [How retrieval works](#how-retrieval-works)
+- [API reference](#api-reference)
+- [Knowledge base](#knowledge-base)
+- [Evaluating retrieval](#evaluating-retrieval)
+- [Testing and quality](#testing-and-quality)
+- [Deployment](#deployment)
+- [Project structure](#project-structure)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License and sources](#license-and-sources)
 
-- **Grounded answers** — the model may only use retrieved passages; if the sources don't cover a question, it says so instead of hallucinating.
-- **Verifiable citations** — every answer carries inline `[n]` markers; click one to open the exact retrieved passage and its similarity score.
-- **Measured retrieval** — a small eval harness reports Recall@k and MRR so retrieval quality is a number, not a vibe.
-- **Streaming UX** — answers render token-by-token with source chips, loading, empty, and error states.
+## Overview
+
+Most AI chatbots pass a question straight to a language model and trust whatever comes back. In
+healthcare that isn't good enough. MedAssist is built around three rules:
+
+1. **Answer only from trusted sources.** The model sees only passages retrieved from the knowledge
+   base, and it is instructed to use nothing else.
+2. **Show your work.** Every factual claim carries an inline `[n]` citation that opens the exact
+   source passage and its similarity score.
+3. **Know when to say "I don't know".** If no passage is relevant enough, the model says the sources
+   don't cover the question instead of guessing.
+
+## Features
+
+|     | Feature                      | Details                                                                                                             |
+| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 🔍  | **Grounded answers**         | Strict system prompt plus a similarity threshold: weak matches are dropped, and with no context the model declines. |
+| 📎  | **Verifiable citations**     | Inline `[n]` markers open a source drawer showing the retrieved passage, document title, link and similarity score. |
+| ⚡  | **Streaming responses**      | Sources arrive first, then answer tokens stream in over NDJSON for a fast first paint.                              |
+| 🧩  | **Structure-aware chunking** | Splits on headings and paragraphs with overlap so clinical facts aren't cut in half.                                |
+| 📊  | **Measured retrieval**       | Built-in eval harness reports Recall@k, MRR and average top-1 similarity.                                           |
+| 🛡️  | **Safety by design**         | No diagnoses, dosages or personal treatment plans; a disclaimer is always shown in the UI.                          |
+| 🎨  | **Polished interface**       | Responsive Tailwind UI with Framer Motion animations, plus empty, loading and error states.                         |
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    subgraph Client["Browser"]
+        UI["Chat UI<br/>React + Framer Motion"]
+    end
+
+    subgraph Server["Next.js 15 · App Router"]
+        API["POST /api/chat"]
+        P["Grounded prompt<br/>lib/prompt.ts"]
+    end
+
+    subgraph Services["External services"]
+        EMB["Google Gemini<br/>gemini-embedding-001"]
+        DB[("Supabase Postgres<br/>pgvector")]
+        LLM["Groq<br/>Llama 3.3 70B"]
+    end
+
+    UI -- "question" --> API
+    API -- "1 · embed query" --> EMB
+    API -- "2 · match_documents()" --> DB
+    DB -- "top-k chunks" --> API
+    API -- "3 · build prompt" --> P
+    P -- "4 · stream completion" --> LLM
+    API -. "NDJSON: sources → tokens → done" .-> UI
+
+    subgraph Offline["Offline ingestion · npm run ingest"]
+        D["docs/*.md"] --> C["chunk"] --> E["embed"] --> DB
+    end
 ```
-                    ┌─────────────────────────────────────────────┐
-   Browser          │  Next.js (App Router, TypeScript)           │
-  ┌────────┐  POST  │  ┌────────────┐   1. embed query  ┌───────┐ │
-  │ Chat UI│──────► │  │ /api/chat  │──────────────────►│Google │ │
-  │ Framer │ NDJSON │  │  route     │   (text-embedding)│ embed │ │
-  │ Motion │◄────── │  │            │                   └───────┘ │
-  └────────┘ stream │  │            │   2. vector search┌───────┐ │
-                    │  │            │──────────────────►│Supabase│ │
-                    │  │            │   (pgvector RPC)  │pgvector│ │
-                    │  │            │◄───── top-k chunks └───────┘ │
-                    │  │            │   3. grounded prompt         │
-                    │  │            │   4. stream answer ┌───────┐ │
-                    │  │            │──────────────────►│ Groq  │ │
-                    │  └────────────┘   (Llama 3.3 70b) └───────┘ │
-                    └─────────────────────────────────────────────┘
 
-  Offline:  docs/*.md ──chunk──embed──► Supabase pgvector   (npm run ingest)
-```
+**Request lifecycle**
 
-### Stack
+1. The browser posts the conversation to `/api/chat`.
+2. The latest question is embedded with Google's `RETRIEVAL_QUERY` task type.
+3. The `match_documents` SQL function returns the top-k chunks above the cosine-similarity threshold.
+4. The retrieved chunks are sent to the client straight away as a `sources` event.
+5. A numbered context block, the last few turns of history and the question go to Groq.
+6. Answer tokens stream back as `token` events, followed by `done`.
 
-| Layer        | Choice                            | Why                                                       |
-| ------------ | --------------------------------- | --------------------------------------------------------- |
-| Framework    | **Next.js 15** (App Router, TS)   | UI + API in one deployable, streaming routes              |
-| UI           | **Tailwind CSS + Framer Motion**  | Polished, animated, responsive                            |
-| Embeddings   | **Google `gemini-embedding-001`** | Free tier, 768-dim output, task-aware (query vs document) |
-| Vector store | **Supabase Postgres + pgvector**  | Managed, free tier, cosine ANN search                     |
-| LLM          | **Groq — Llama 3.3 70B**          | Fast, free streaming inference                            |
+## Tech stack
 
-## Retrieval pipeline
+| Layer        | Technology                                                                                                 | Why                                               |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Framework    | [Next.js 15](https://nextjs.org) (App Router, TypeScript strict)                                           | UI and streaming API in a single deployable       |
+| UI           | [Tailwind CSS](https://tailwindcss.com), [Framer Motion](https://www.framer.com/motion/), `react-markdown` | Responsive, animated, renders Markdown answers    |
+| Embeddings   | [Google Gemini](https://ai.google.dev) `gemini-embedding-001` (768-dim)                                    | Free tier; separate query and document task types |
+| Vector store | [Supabase](https://supabase.com) Postgres + [pgvector](https://github.com/pgvector/pgvector)               | Managed Postgres with IVFFlat cosine search       |
+| LLM          | [Groq](https://groq.com) · Llama 3.3 70B Versatile                                                         | Very fast streaming inference                     |
+| Tooling      | Vitest, ESLint, Prettier, GitHub Actions                                                                   | Tests, linting, formatting and CI                 |
 
-1. **Chunking** (`lib/chunk.ts`) — structure-aware splitting on headings/paragraphs with sentence-level overlap, so clinical facts aren't cut in half.
-2. **Embedding** (`lib/embeddings.ts`) — documents and queries are embedded with the correct `taskType`, which measurably improves matching.
-3. **Search** (`lib/retrieval.ts` + `supabase/schema.sql`) — a `match_documents` SQL function returns top-k chunks above a cosine-similarity threshold. Below threshold ⇒ no context ⇒ the model declines.
-4. **Grounded prompt** (`lib/prompt.ts`) — numbered context block + strict "answer only from context, cite everything" system prompt.
-5. **Stream** (`app/api/chat/route.ts`) — sources are sent first as an NDJSON event, then answer tokens stream in.
-
-## Getting started
+## Quick start
 
 ### Prerequisites
 
-- Node.js 20+ (see `.nvmrc`)
-- A free [Groq API key](https://console.groq.com)
-- A free [Google AI Studio API key](https://aistudio.google.com/app/apikey) (for embeddings)
-- A free [Supabase](https://supabase.com) project
+| Requirement              | Where to get it                                                      |
+| ------------------------ | -------------------------------------------------------------------- |
+| Node.js 20 or newer      | [nodejs.org](https://nodejs.org) (`nvm use` reads `.nvmrc`)          |
+| Groq API key             | [console.groq.com](https://console.groq.com) (free)                  |
+| Google AI Studio API key | [aistudio.google.com](https://aistudio.google.com/app/apikey) (free) |
+| Supabase project         | [supabase.com](https://supabase.com) (free tier)                     |
 
-### 1. Install
+### 1. Clone and install
 
 ```bash
+git clone https://github.com/vranasinghe/Medical-Guideline-RAG-System.git
+cd Medical-Guideline-RAG-System
 npm install
 ```
 
-### 2. Configure environment
+### 2. Configure environment variables
 
 ```bash
 cp .env.example .env.local
-# then fill in GROQ_API_KEY, GOOGLE_API_KEY, NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 ```
+
+Fill in `GROQ_API_KEY`, `GOOGLE_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY`. All variables are described under [Configuration](#configuration).
 
 ### 3. Create the database schema
 
-In the Supabase dashboard → **SQL Editor**, run the contents of [`supabase/schema.sql`](supabase/schema.sql). This enables `pgvector`, creates the `documents` table, and defines the `match_documents` search function.
+In the Supabase dashboard, open **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql).
+It enables `pgvector`, creates the `documents` table with an IVFFlat index, and defines the
+`match_documents` search function.
 
-### 4. Ingest the documents
+### 4. Ingest the knowledge base
 
 ```bash
 npm run ingest
 ```
 
-Parses every file in `docs/`, chunks + embeds it, and upserts to pgvector. Re-running is idempotent.
+This parses every Markdown file in `docs/`, chunks and embeds it, and writes the vectors to
+Supabase. It is safe to re-run: each document's old rows are replaced, never duplicated.
 
-### 5. Run
+### 5. Start the app
 
 ```bash
 npm run dev
-# http://localhost:3000
 ```
+
+Open [http://localhost:3000](http://localhost:3000) and ask something like
+_"What are common triggers for asthma?"_
+
+## Configuration
+
+All settings are read from `.env.local` through a validated helper in [`lib/env.ts`](lib/env.ts).
+A missing required value fails loudly with a clear message.
+
+| Variable                    | Required | Default                   | Description                                               |
+| --------------------------- | :------: | ------------------------- | --------------------------------------------------------- |
+| `GROQ_API_KEY`              |    ✅    | —                         | Groq key used for answer generation                       |
+| `GROQ_MODEL`                |          | `llama-3.3-70b-versatile` | Groq chat model                                           |
+| `GOOGLE_API_KEY`            |    ✅    | —                         | Google AI Studio key used for embeddings                  |
+| `EMBEDDING_MODEL`           |          | `gemini-embedding-001`    | Gemini embedding model                                    |
+| `EMBEDDING_DIM`             |          | `768`                     | Output dimensions; must match `vector(768)` in the schema |
+| `NEXT_PUBLIC_SUPABASE_URL`  |    ✅    | —                         | Your Supabase project URL                                 |
+| `SUPABASE_SERVICE_ROLE_KEY` |    ✅    | —                         | Service-role key, used **server-side only**               |
+| `RETRIEVAL_TOP_K`           |          | `5`                       | Maximum chunks retrieved per question                     |
+| `RETRIEVAL_MIN_SIMILARITY`  |          | `0.35`                    | Minimum cosine similarity (0–1) for a chunk to be used    |
+
+> [!WARNING]
+> The Supabase service-role key bypasses row-level security. Never expose it to the browser or
+> commit it. See [SECURITY.md](SECURITY.md).
+
+## How retrieval works
+
+| Stage      | File                                                                                 | What happens                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Chunk**  | [`lib/chunk.ts`](lib/chunk.ts)                                                       | Splits on Markdown headings and paragraphs into chunks of about 1,200 characters with 200 characters of overlap; oversized blocks are hard-split. |
+| **Embed**  | [`lib/embeddings.ts`](lib/embeddings.ts)                                             | Calls the Gemini REST API directly (no SDK) with `RETRIEVAL_DOCUMENT` for chunks and `RETRIEVAL_QUERY` for questions.                             |
+| **Search** | [`lib/retrieval.ts`](lib/retrieval.ts), [`supabase/schema.sql`](supabase/schema.sql) | `match_documents` returns the top-k chunks by cosine similarity, filtered by the threshold.                                                       |
+| **Prompt** | [`lib/prompt.ts`](lib/prompt.ts)                                                     | Builds a numbered context block and a strict system prompt: answer only from context, cite every claim, no diagnoses or dosages.                  |
+| **Stream** | [`app/api/chat/route.ts`](app/api/chat/route.ts)                                     | Keeps the last 6 turns of history and streams NDJSON events back to the client.                                                                   |
+
+## API reference
+
+### `POST /api/chat`
+
+**Request**
+
+```json
+{
+  "messages": [{ "role": "user", "content": "How is type 2 diabetes diagnosed?" }]
+}
+```
+
+`messages` is the full conversation. The last item is treated as the current question.
+
+**Response**: `application/x-ndjson`, one JSON event per line:
+
+| Event     | Shape                                          | When                                |
+| --------- | ---------------------------------------------- | ----------------------------------- |
+| `sources` | `{ "type": "sources", "sources": Citation[] }` | Once, before any tokens             |
+| `token`   | `{ "type": "token", "value": "..." }`          | Repeatedly while the answer streams |
+| `done`    | `{ "type": "done" }`                           | When the answer is complete         |
+| `error`   | `{ "type": "error", "message": "..." }`        | If retrieval or generation fails    |
+
+Each `Citation` includes `n`, `source`, `title`, `url`, `chunkIndex`, `similarity` and `content`.
+An empty or malformed request returns `400` with an `error` field.
+
+<details>
+<summary>Example with curl</summary>
+
+```bash
+curl -N http://localhost:3000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"messages":[{"role":"user","content":"What is a migraine aura?"}]}'
+```
+
+</details>
+
+## Knowledge base
+
+The bundled corpus covers five common conditions:
+
+| Document                                             | Topic               |
+| ---------------------------------------------------- | ------------------- |
+| [`docs/asthma.md`](docs/asthma.md)                   | Asthma              |
+| [`docs/hypertension.md`](docs/hypertension.md)       | High blood pressure |
+| [`docs/influenza.md`](docs/influenza.md)             | Influenza (flu)     |
+| [`docs/migraine.md`](docs/migraine.md)               | Migraine            |
+| [`docs/type-2-diabetes.md`](docs/type-2-diabetes.md) | Type 2 diabetes     |
+
+### Adding a document
+
+1. Create a Markdown file in `docs/` with frontmatter that names and links the source:
+
+   ```markdown
+   ---
+   title: Condition Name
+   url: https://source.example/page
+   ---
+
+   # Condition Name
+
+   ...content...
+   ```
+
+2. Add at least one labelled question for it to [`eval/questions.json`](eval/questions.json).
+3. Run `npm run ingest`, then `npm run eval` to confirm it is retrieved.
 
 ## Evaluating retrieval
 
@@ -108,72 +278,96 @@ npm run dev
 npm run eval
 ```
 
-Runs the labelled questions in `eval/questions.json` and reports **Recall@k**, **MRR**, and average top-1 similarity. Add your own Q→source pairs to grow the test set.
+Runs every labelled question in [`eval/questions.json`](eval/questions.json) against the live
+vector store and reports:
 
-## Adding your own documents
+| Metric                   | Meaning                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| **Recall@k**             | Share of questions whose expected document appears in the top-k results            |
+| **MRR**                  | Mean reciprocal rank of the first correct document (1.0 means always ranked first) |
+| **Avg top-1 similarity** | Average similarity of the best match, a rough confidence signal                    |
 
-Drop a Markdown file into `docs/` with optional frontmatter, then re-ingest:
+Run it before and after any change to chunking, embeddings or retrieval settings.
 
-```markdown
----
-title: Condition Name
-url: https://source.example/page
----
+## Testing and quality
 
-# Condition Name
+| Command                | Purpose                                             |
+| ---------------------- | --------------------------------------------------- |
+| `npm test`             | Unit tests with Vitest                              |
+| `npm run typecheck`    | TypeScript in strict mode                           |
+| `npm run lint`         | ESLint (`next/core-web-vitals`)                     |
+| `npm run format:check` | Prettier formatting check (`npm run format` to fix) |
+| `npm run build`        | Production build                                    |
 
-...content...
-```
+GitHub Actions runs lint, typecheck, tests and the build on every push to `main` and on every pull
+request. Dependabot keeps dependencies up to date.
 
-```bash
-npm run ingest
-```
+## Deployment
 
-## Scripts
+MedAssist deploys to [Vercel](https://vercel.com) without extra configuration.
 
-| Command                           | Description                         |
-| --------------------------------- | ----------------------------------- |
-| `npm run dev`                     | Start the dev server                |
-| `npm run build` / `start`         | Production build / serve            |
-| `npm run ingest`                  | Chunk + embed `docs/` into pgvector |
-| `npm run eval`                    | Retrieval quality report            |
-| `npm run test`                    | Unit tests (Vitest)                 |
-| `npm run typecheck`               | TypeScript check                    |
-| `npm run lint`                    | ESLint                              |
-| `npm run format` / `format:check` | Prettier write / check              |
+1. Import the repository in Vercel.
+2. Add the environment variables from [Configuration](#configuration) to the project settings.
+3. Deploy.
+4. Run `npm run ingest` locally against the same Supabase project so the vector store is populated.
 
-## Deployment (Vercel)
-
-1. Push to GitHub.
-2. Import the repo in Vercel.
-3. Add the same env vars from `.env.local` in the Vercel project settings.
-4. Deploy. (Run `npm run ingest` locally against the same Supabase project so the store is populated.)
+The chat route uses the Node.js runtime, so any platform that runs Next.js on Node works.
 
 ## Project structure
 
+```text
+.
+├── app/
+│   ├── api/chat/route.ts   # Streaming RAG endpoint (NDJSON)
+│   ├── layout.tsx
+│   ├── page.tsx
+│   └── globals.css
+├── components/             # ChatApp, Message, SourceDrawer, Composer, EmptyState, TypingDots
+├── lib/
+│   ├── chunk.ts            # Structure-aware chunking (+ chunk.test.ts)
+│   ├── embeddings.ts       # Gemini embeddings (REST)
+│   ├── retrieval.ts        # pgvector similarity search
+│   ├── prompt.ts           # Grounded, citation-first prompt
+│   ├── groq.ts             # Groq streaming client
+│   ├── supabase.ts         # Server-side Supabase client
+│   ├── env.ts              # Validated environment access
+│   ├── useChat.ts          # Client streaming hook
+│   └── types.ts            # Shared API / UI types
+├── scripts/
+│   ├── ingest.ts           # docs → chunks → embeddings → pgvector
+│   └── eval.ts             # Retrieval quality report
+├── supabase/schema.sql     # Table, IVFFlat index, match_documents()
+├── docs/                   # Medical knowledge base (Markdown)
+├── eval/questions.json     # Labelled retrieval test set
+└── .github/                # CI, Dependabot, issue and PR templates
 ```
-app/
-  api/chat/route.ts   # streaming RAG endpoint (NDJSON)
-  layout.tsx  page.tsx  globals.css
-components/            # ChatApp, Message, SourceDrawer, Composer, EmptyState…
-lib/
-  chunk.ts            # structure-aware chunking (+ tests)
-  embeddings.ts       # Google gemini-embedding-001
-  retrieval.ts        # pgvector similarity search
-  prompt.ts           # grounded, citation-first prompt
-  groq.ts  supabase.ts  env.ts  useChat.ts  types.ts
-scripts/
-  ingest.ts  eval.ts
-supabase/schema.sql   # pgvector table + match_documents()
-docs/                 # the medical knowledge base (Markdown)
-eval/questions.json   # labelled retrieval test set
-.github/              # CI workflow, Dependabot, issue & PR templates
-```
+
+## Roadmap
+
+- [ ] Hybrid search (keyword + vector) with re-ranking
+- [ ] Larger knowledge base with more conditions and sources
+- [ ] Answer-quality evaluation (faithfulness and citation accuracy)
+- [ ] Rate limiting and request logging for the chat API
+- [ ] Migrate from `next lint` to the ESLint CLI ahead of Next.js 16
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and commit conventions, and see [CHANGELOG.md](CHANGELOG.md) for release history. Report security issues privately as described in [SECURITY.md](SECURITY.md).
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, required checks
+and commit conventions, and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Release history is in
+[CHANGELOG.md](CHANGELOG.md).
 
-## Sources & licensing
+Found a security issue? Please report it privately as described in [SECURITY.md](SECURITY.md).
 
-The bundled documents are original summaries of public-domain health information from **MedlinePlus (U.S. National Library of Medicine)**, provided for demonstration only. Code is released under the [MIT License](LICENSE).
+## License and sources
+
+The code is released under the [MIT License](LICENSE).
+
+The bundled documents are original summaries of public-domain health information from
+[MedlinePlus](https://medlineplus.gov) (U.S. National Library of Medicine), included for
+demonstration purposes only.
+
+<div align="center">
+
+<sub>Built with Next.js, Supabase, Google Gemini and Groq.</sub>
+
+</div>
