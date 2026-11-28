@@ -18,11 +18,18 @@ export interface ChatMessage {
   content: string;
 }
 
-export async function streamChat(messages: ChatMessage[]) {
-  return client().chat.completions.create({
-    model: env.groq.model(),
-    messages,
-    temperature: 0.2, // low — we want faithful, grounded answers, not creativity
-    stream: true,
-  });
+/**
+ * Start a streaming completion. Pass `signal` to cancel generation (and stop
+ * billing for tokens) when the client disconnects.
+ */
+export async function streamChat(messages: ChatMessage[], signal?: AbortSignal) {
+  return client().chat.completions.create(
+    {
+      model: env.groq.model(),
+      messages,
+      temperature: 0.2, // low — we want faithful, grounded answers, not creativity
+      stream: true,
+    },
+    { signal },
+  );
 }

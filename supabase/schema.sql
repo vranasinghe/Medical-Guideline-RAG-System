@@ -21,14 +21,24 @@ create table if not exists documents (
 );
 
 -- 3. Approximate-nearest-neighbour index for fast cosine search.
---    IVFFlat is a good default for small/medium corpora.
+--    HNSW needs no training data, so it gives good recall even on a small or
+--    freshly created table. (IVFFlat built on an empty table with many lists
+--    can silently return few or no rows.)
+--    Upgrading from the old IVFFlat index? Run once:
+--      drop index if exists documents_embedding_idx;
+--    then re-run this file.
 create index if not exists documents_embedding_idx
   on documents
-  using ivfflat (embedding vector_cosine_ops)
-  with (lists = 100);
+  using hnsw (embedding vector_cosine_ops);
 
 -- Helpful for idempotent re-ingest (delete-by-source).
 create index if not exists documents_source_idx on documents (source);
+
+-- 3b. Row-level security.
+--     The app only talks to this table with the service_role key, which
+--     bypasses RLS. Enabling RLS with no policies blocks the public anon key
+--     from reading or modifying the knowledge base through the REST API.
+alter table documents enable row level security;
 
 -- 4. Similarity search function.
 --    Returns chunks whose cosine similarity >= match_threshold,

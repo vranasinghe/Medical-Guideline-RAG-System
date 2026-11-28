@@ -3,8 +3,9 @@
  *
  * Run with:  npm run ingest
  *
- * Idempotent: re-running deletes a document's existing rows before re-inserting,
- * so editing a doc and re-ingesting keeps the store consistent (no duplicates).
+ * Idempotent: re-running replaces a document's existing rows, so editing a doc
+ * and re-ingesting keeps the store consistent (no duplicates). All chunks are
+ * embedded first, so a failed embedding call never leaves a document half-deleted.
  *
  * Each doc may start with a simple frontmatter block:
  *   ---
@@ -17,38 +18,15 @@ import nextEnv from '@next/env';
 const { loadEnvConfig } = nextEnv;
 loadEnvConfig(process.cwd());
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dirname } from 'node:path';
 import { chunkText } from '../lib/chunk';
+import { parseFrontmatter } from '../lib/frontmatter';
 import { embedDocument } from '../lib/embeddings';
 import { getSupabaseAdmin } from '../lib/supabase';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DOCS_DIR = join(__dirname, '..', 'docs');
-
-interface ParsedDoc {
-  title: string;
-  url: string | null;
-  body: string;
-}
-
-function parseFrontmatter(raw: string, fallbackTitle: string): ParsedDoc {
-  const match = raw.match(/^---\n([\s\S]*?)\n---\n?/);
-  if (!match) return { title: fallbackTitle, url: null, body: raw.trim() };
-
-  const meta: Record<string, string> = {};
-  for (const line of match[1].split('\n')) {
-    const idx = line.indexOf(':');
-    if (idx === -1) continue;
-    meta[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
-  }
-  return {
-    title: meta.title || fallbackTitle,
-    url: meta.url || null,
-    body: raw.slice(match[0].length).trim(),
-  };
-}
 
 async function ingestFile(supabase: ReturnType<typeof getSupabaseAdmin>, file: string) {
   const source = basename(file);
@@ -58,11 +36,8 @@ async function ingestFile(supabase: ReturnType<typeof getSupabaseAdmin>, file: s
 
   process.stdout.write(`\n• ${source} — "${title}" → ${chunks.length} chunks\n`);
 
-  // Remove any previous rows for this source (idempotent re-ingest).
-  const { error: delErr } = await supabase.from('documents').delete().eq('source', source);
-  if (delErr) throw new Error(`Delete failed for ${source}: ${delErr.message}`);
-
-  // Embed sequentially — keeps us well under the free-tier rate limit.
+  // Embed everything first, sequentially — keeps us well under the free-tier
+  // rate limit, and means a failure here leaves the existing rows untouched.
   const rows = [];
   for (const chunk of chunks) {
     const embedding = await embedDocument(chunk.content);
@@ -77,6 +52,10 @@ async function ingestFile(supabase: ReturnType<typeof getSupabaseAdmin>, file: s
     });
     process.stdout.write('.');
   }
+
+  // Replace any previous rows for this source (idempotent re-ingest).
+  const { error: delErr } = await supabase.from('documents').delete().eq('source', source);
+  if (delErr) throw new Error(`Delete failed for ${source}: ${delErr.message}`);
 
   const { error: insErr } = await supabase.from('documents').insert(rows);
   if (insErr) throw new Error(`Insert failed for ${source}: ${insErr.message}`);

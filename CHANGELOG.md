@@ -8,6 +8,38 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Request validation for `/api/chat`: only `user`/`assistant` roles, bounded message count and length.
+- Per-IP rate limiting (`RATE_LIMIT_PER_MINUTE`, default 20) with `429` + `Retry-After`.
+- `GET /api/health` endpoint reporting configuration and vector-store status.
+- Security headers (`nosniff`, frame denial, referrer and permissions policies, HSTS).
+- Error boundary and 404 page.
+- Unit tests for prompts, validation, rate limiting, frontmatter parsing and eval metrics (33 tests).
+- Recommended VS Code extensions.
+
+### Changed
+
+- Vector index switched from IVFFlat to HNSW, which works well on small or new tables.
+- Row-level security enabled on `documents` so the public anon key can't read or change it.
+- Groq generation is cancelled when the client disconnects or presses Stop.
+- Internal errors are logged server-side and shown to users as a generic message.
+- Ingest embeds all chunks before replacing a document's rows, so a failure never half-deletes it.
+- Eval reports `Recall@k` using the configured `RETRIEVAL_TOP_K` instead of a hard-coded 5.
+- Linting runs through the ESLint CLI instead of the deprecated `next lint`.
+
+### Fixed
+
+- Frontmatter in documents saved with Windows (CRLF) line endings is now parsed correctly.
+
+### Upgrade notes
+
+- Existing databases: run `drop index if exists documents_embedding_idx;` in the Supabase SQL
+  Editor, then re-run `supabase/schema.sql` to create the HNSW index and enable RLS.
+- Re-run `npm run ingest` if your documents were ingested from a Windows checkout.
+
+## [1.1.0] - 2026-11-28
+
+### Added
+
 - MIT `LICENSE`, contributing guide, security policy and code of conduct.
 - GitHub Actions CI (lint, typecheck, test, build), Dependabot, and issue/PR templates.
 - `.editorconfig`, `.gitattributes`, `.nvmrc`, Prettier config and `format` scripts.

@@ -113,14 +113,14 @@ flowchart LR
 
 ## Tech stack
 
-| Layer        | Technology                                                                                                 | Why                                               |
-| ------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Framework    | [Next.js 15](https://nextjs.org) (App Router, TypeScript strict)                                           | UI and streaming API in a single deployable       |
-| UI           | [Tailwind CSS](https://tailwindcss.com), [Framer Motion](https://www.framer.com/motion/), `react-markdown` | Responsive, animated, renders Markdown answers    |
-| Embeddings   | [Google Gemini](https://ai.google.dev) `gemini-embedding-001` (768-dim)                                    | Free tier; separate query and document task types |
-| Vector store | [Supabase](https://supabase.com) Postgres + [pgvector](https://github.com/pgvector/pgvector)               | Managed Postgres with IVFFlat cosine search       |
-| LLM          | [Groq](https://groq.com) · Llama 3.3 70B Versatile                                                         | Very fast streaming inference                     |
-| Tooling      | Vitest, ESLint, Prettier, GitHub Actions                                                                   | Tests, linting, formatting and CI                 |
+| Layer        | Technology                                                                                                 | Why                                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Framework    | [Next.js 15](https://nextjs.org) (App Router, TypeScript strict)                                           | UI and streaming API in a single deployable                     |
+| UI           | [Tailwind CSS](https://tailwindcss.com), [Framer Motion](https://www.framer.com/motion/), `react-markdown` | Responsive, animated, renders Markdown answers                  |
+| Embeddings   | [Google Gemini](https://ai.google.dev) `gemini-embedding-001` (768-dim)                                    | Free tier; separate query and document task types               |
+| Vector store | [Supabase](https://supabase.com) Postgres + [pgvector](https://github.com/pgvector/pgvector)               | Managed Postgres with HNSW cosine search and row-level security |
+| LLM          | [Groq](https://groq.com) · Llama 3.3 70B Versatile                                                         | Very fast streaming inference                                   |
+| Tooling      | Vitest, ESLint, Prettier, GitHub Actions                                                                   | Tests, linting, formatting and CI                               |
 
 ## Quick start
 
@@ -153,7 +153,7 @@ Fill in `GROQ_API_KEY`, `GOOGLE_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and
 ### 3. Create the database schema
 
 In the Supabase dashboard, open **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql).
-It enables `pgvector`, creates the `documents` table with an IVFFlat index, and defines the
+It enables `pgvector`, creates the `documents` table with an HNSW index and row-level security, and defines the
 `match_documents` search function.
 
 ### 4. Ingest the knowledge base
@@ -179,17 +179,18 @@ _"What are common triggers for asthma?"_
 All settings are read from `.env.local` through a validated helper in [`lib/env.ts`](lib/env.ts).
 A missing required value fails loudly with a clear message.
 
-| Variable                    | Required | Default                   | Description                                               |
-| --------------------------- | :------: | ------------------------- | --------------------------------------------------------- |
-| `GROQ_API_KEY`              |    ✅    | —                         | Groq key used for answer generation                       |
-| `GROQ_MODEL`                |          | `llama-3.3-70b-versatile` | Groq chat model                                           |
-| `GOOGLE_API_KEY`            |    ✅    | —                         | Google AI Studio key used for embeddings                  |
-| `EMBEDDING_MODEL`           |          | `gemini-embedding-001`    | Gemini embedding model                                    |
-| `EMBEDDING_DIM`             |          | `768`                     | Output dimensions; must match `vector(768)` in the schema |
-| `NEXT_PUBLIC_SUPABASE_URL`  |    ✅    | —                         | Your Supabase project URL                                 |
-| `SUPABASE_SERVICE_ROLE_KEY` |    ✅    | —                         | Service-role key, used **server-side only**               |
-| `RETRIEVAL_TOP_K`           |          | `5`                       | Maximum chunks retrieved per question                     |
-| `RETRIEVAL_MIN_SIMILARITY`  |          | `0.35`                    | Minimum cosine similarity (0–1) for a chunk to be used    |
+| Variable                    | Required | Default                   | Description                                                   |
+| --------------------------- | :------: | ------------------------- | ------------------------------------------------------------- |
+| `GROQ_API_KEY`              |    ✅    | —                         | Groq key used for answer generation                           |
+| `GROQ_MODEL`                |          | `llama-3.3-70b-versatile` | Groq chat model                                               |
+| `GOOGLE_API_KEY`            |    ✅    | —                         | Google AI Studio key used for embeddings                      |
+| `EMBEDDING_MODEL`           |          | `gemini-embedding-001`    | Gemini embedding model                                        |
+| `EMBEDDING_DIM`             |          | `768`                     | Output dimensions; must match `vector(768)` in the schema     |
+| `NEXT_PUBLIC_SUPABASE_URL`  |    ✅    | —                         | Your Supabase project URL                                     |
+| `SUPABASE_SERVICE_ROLE_KEY` |    ✅    | —                         | Service-role key, used **server-side only**                   |
+| `RETRIEVAL_TOP_K`           |          | `5`                       | Maximum chunks retrieved per question                         |
+| `RETRIEVAL_MIN_SIMILARITY`  |          | `0.35`                    | Minimum cosine similarity (0–1) for a chunk to be used        |
+| `RATE_LIMIT_PER_MINUTE`     |          | `20`                      | Chat requests allowed per client IP per minute (`0` disables) |
 
 > [!WARNING]
 > The Supabase service-role key bypasses row-level security. Never expose it to the browser or
@@ -197,13 +198,13 @@ A missing required value fails loudly with a clear message.
 
 ## How retrieval works
 
-| Stage      | File                                                                                 | What happens                                                                                                                                      |
-| ---------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Chunk**  | [`lib/chunk.ts`](lib/chunk.ts)                                                       | Splits on Markdown headings and paragraphs into chunks of about 1,200 characters with 200 characters of overlap; oversized blocks are hard-split. |
-| **Embed**  | [`lib/embeddings.ts`](lib/embeddings.ts)                                             | Calls the Gemini REST API directly (no SDK) with `RETRIEVAL_DOCUMENT` for chunks and `RETRIEVAL_QUERY` for questions.                             |
-| **Search** | [`lib/retrieval.ts`](lib/retrieval.ts), [`supabase/schema.sql`](supabase/schema.sql) | `match_documents` returns the top-k chunks by cosine similarity, filtered by the threshold.                                                       |
-| **Prompt** | [`lib/prompt.ts`](lib/prompt.ts)                                                     | Builds a numbered context block and a strict system prompt: answer only from context, cite every claim, no diagnoses or dosages.                  |
-| **Stream** | [`app/api/chat/route.ts`](app/api/chat/route.ts)                                     | Keeps the last 6 turns of history and streams NDJSON events back to the client.                                                                   |
+| Stage      | File                                                                                 | What happens                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Chunk**  | [`lib/chunk.ts`](lib/chunk.ts)                                                       | Splits on Markdown headings and paragraphs into chunks of about 1,200 characters with 200 characters of overlap; oversized blocks are hard-split.    |
+| **Embed**  | [`lib/embeddings.ts`](lib/embeddings.ts)                                             | Calls the Gemini REST API directly (no SDK) with `RETRIEVAL_DOCUMENT` for chunks and `RETRIEVAL_QUERY` for questions.                                |
+| **Search** | [`lib/retrieval.ts`](lib/retrieval.ts), [`supabase/schema.sql`](supabase/schema.sql) | `match_documents` returns the top-k chunks by cosine similarity, filtered by the threshold.                                                          |
+| **Prompt** | [`lib/prompt.ts`](lib/prompt.ts)                                                     | Builds a numbered context block and a strict system prompt: answer only from context, cite every claim, no diagnoses or dosages.                     |
+| **Stream** | [`app/api/chat/route.ts`](app/api/chat/route.ts)                                     | Validates input, applies the rate limit, keeps the last 6 turns of history, streams NDJSON events, and cancels generation if the client disconnects. |
 
 ## API reference
 
@@ -229,7 +230,12 @@ A missing required value fails loudly with a clear message.
 | `error`   | `{ "type": "error", "message": "..." }`        | If retrieval or generation fails    |
 
 Each `Citation` includes `n`, `source`, `title`, `url`, `chunkIndex`, `similarity` and `content`.
-An empty or malformed request returns `400` with an `error` field.
+**Validation and limits**
+
+- Only `user` and `assistant` roles are accepted, so a client can't inject its own system prompt.
+- At most 20 messages per request, 8,000 characters per message and 2,000 characters for the question.
+- Invalid input returns `400`; exceeding the rate limit returns `429` with a `Retry-After` header.
+- Internal errors are logged on the server and reported to the client as a generic message.
 
 <details>
 <summary>Example with curl</summary>
@@ -241,6 +247,10 @@ curl -N http://localhost:3000/api/chat \
 ```
 
 </details>
+
+### `GET /api/health`
+
+Returns `200` with `"status": "ok"` when every required environment variable is set and the vector store is reachable, otherwise `503` with `"status": "degraded"`. The response lists which settings are present (never their values) and how many chunks are stored, which makes it suitable for uptime monitors.
 
 ## Knowledge base
 
@@ -291,13 +301,13 @@ Run it before and after any change to chunking, embeddings or retrieval settings
 
 ## Testing and quality
 
-| Command                | Purpose                                             |
-| ---------------------- | --------------------------------------------------- |
-| `npm test`             | Unit tests with Vitest                              |
-| `npm run typecheck`    | TypeScript in strict mode                           |
-| `npm run lint`         | ESLint (`next/core-web-vitals`)                     |
-| `npm run format:check` | Prettier formatting check (`npm run format` to fix) |
-| `npm run build`        | Production build                                    |
+| Command                | Purpose                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `npm test`             | Unit tests with Vitest (chunking, prompts, validation, rate limiting, frontmatter, metrics) |
+| `npm run typecheck`    | TypeScript in strict mode                                                                   |
+| `npm run lint`         | ESLint CLI with `next/core-web-vitals`                                                      |
+| `npm run format:check` | Prettier formatting check (`npm run format` to fix)                                         |
+| `npm run build`        | Production build                                                                            |
 
 GitHub Actions runs lint, typecheck, tests and the build on every push to `main` and on every pull
 request. Dependabot keeps dependencies up to date.
@@ -319,14 +329,22 @@ The chat route uses the Node.js runtime, so any platform that runs Next.js on No
 .
 ├── app/
 │   ├── api/chat/route.ts   # Streaming RAG endpoint (NDJSON)
+│   ├── api/health/route.ts # Health and configuration check
+│   ├── error.tsx           # Error boundary
+│   ├── not-found.tsx       # 404 page
 │   ├── layout.tsx
 │   ├── page.tsx
 │   └── globals.css
 ├── components/             # ChatApp, Message, SourceDrawer, Composer, EmptyState, TypingDots
 ├── lib/
-│   ├── chunk.ts            # Structure-aware chunking (+ chunk.test.ts)
+│   ├── *.test.ts           # Vitest unit tests
+│   ├── chunk.ts            # Structure-aware chunking
 │   ├── embeddings.ts       # Gemini embeddings (REST)
 │   ├── retrieval.ts        # pgvector similarity search
+│   ├── validation.ts       # Chat request validation
+│   ├── rateLimit.ts        # Per-IP rate limiter
+│   ├── frontmatter.ts      # Document frontmatter parser
+│   ├── metrics.ts          # Recall@k / MRR calculations
 │   ├── prompt.ts           # Grounded, citation-first prompt
 │   ├── groq.ts             # Groq streaming client
 │   ├── supabase.ts         # Server-side Supabase client
@@ -336,7 +354,7 @@ The chat route uses the Node.js runtime, so any platform that runs Next.js on No
 ├── scripts/
 │   ├── ingest.ts           # docs → chunks → embeddings → pgvector
 │   └── eval.ts             # Retrieval quality report
-├── supabase/schema.sql     # Table, IVFFlat index, match_documents()
+├── supabase/schema.sql     # Table, HNSW index, RLS, match_documents()
 ├── docs/                   # Medical knowledge base (Markdown)
 ├── eval/questions.json     # Labelled retrieval test set
 └── .github/                # CI, Dependabot, issue and PR templates
@@ -347,8 +365,9 @@ The chat route uses the Node.js runtime, so any platform that runs Next.js on No
 - [ ] Hybrid search (keyword + vector) with re-ranking
 - [ ] Larger knowledge base with more conditions and sources
 - [ ] Answer-quality evaluation (faithfulness and citation accuracy)
-- [ ] Rate limiting and request logging for the chat API
-- [ ] Migrate from `next lint` to the ESLint CLI ahead of Next.js 16
+- [x] Input validation and per-IP rate limiting for the chat API
+- [ ] Shared rate-limit store (for example Redis) for multi-instance deployments
+- [x] Migrate from `next lint` to the ESLint CLI ahead of Next.js 16
 
 ## Contributing
 

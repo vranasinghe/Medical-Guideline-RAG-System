@@ -17,6 +17,8 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { retrieve } from '../lib/retrieval';
+import { computeMetrics, type EvalOutcome } from '../lib/metrics';
+import { env } from '../lib/env';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -30,32 +32,28 @@ async function main() {
     readFileSync(join(__dirname, '..', 'eval', 'questions.json'), 'utf-8'),
   );
 
-  let hits = 0;
-  let reciprocalSum = 0;
-  let topSimSum = 0;
+  const k = env.retrieval.topK();
+  const outcomes: EvalOutcome[] = [];
 
-  console.log(`\nRetrieval eval over ${cases.length} questions\n${'─'.repeat(60)}`);
+  console.log(`\nRetrieval eval over ${cases.length} questions (k=${k})\n${'─'.repeat(60)}`);
 
   for (const { question, expectedSource } of cases) {
-    const chunks = await retrieve(question);
+    const chunks = await retrieve(question, { topK: k });
     const rank = chunks.findIndex((c) => c.source === expectedSource); // 0-based
-    const found = rank !== -1;
-    if (found) {
-      hits += 1;
-      reciprocalSum += 1 / (rank + 1);
-    }
-    topSimSum += chunks[0]?.similarity ?? 0;
+    outcomes.push({ rank, topSimilarity: chunks[0]?.similarity ?? 0 });
 
-    const mark = found ? '✅' : '❌';
-    const rankLabel = found ? `rank ${rank + 1}` : 'not found';
+    const mark = rank !== -1 ? '✅' : '❌';
+    const rankLabel = rank !== -1 ? `rank ${rank + 1}` : 'not found';
     console.log(`${mark}  [${rankLabel.padEnd(9)}] ${question}`);
   }
 
-  const n = cases.length;
+  const m = computeMetrics(outcomes);
   console.log('─'.repeat(60));
-  console.log(`Recall@${5}      : ${((hits / n) * 100).toFixed(1)}%  (${hits}/${n})`);
-  console.log(`MRR            : ${(reciprocalSum / n).toFixed(3)}`);
-  console.log(`Avg top-1 sim  : ${(topSimSum / n).toFixed(3)}\n`);
+  console.log(
+    `Recall@${k}`.padEnd(15) + `: ${(m.recall * 100).toFixed(1)}%  (${m.hits}/${m.total})`,
+  );
+  console.log(`MRR            : ${m.mrr.toFixed(3)}`);
+  console.log(`Avg top-1 sim  : ${m.avgTopSimilarity.toFixed(3)}\n`);
 }
 
 main().catch((err) => {

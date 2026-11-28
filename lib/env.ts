@@ -37,4 +37,8 @@ export const env = {
     topK: () => Number(optional('RETRIEVAL_TOP_K', '5')),
     minSimilarity: () => Number(optional('RETRIEVAL_MIN_SIMILARITY', '0.35')),
   },
+  rateLimit: {
+    /** Chat requests allowed per client IP per minute. 0 disables the limit. */
+    perMinute: () => Number(optional('RATE_LIMIT_PER_MINUTE', '20')),
+  },
 };
